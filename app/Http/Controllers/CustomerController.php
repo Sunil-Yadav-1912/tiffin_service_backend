@@ -6,6 +6,8 @@ use Illuminate\Http\Request;
 use App\Models\Leave;
 use App\Models\DailyLog;
 use App\Models\Bill;
+use App\Models\Notification;
+use App\Services\WebPushService;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 
@@ -84,20 +86,87 @@ class CustomerController extends Controller
             }
         }
 
+        $fromFormatted = Carbon::parse($validated['from_date'])->format('d M Y');
+        $toFormatted = Carbon::parse($validated['to_date'])->format('d M Y');
+        $daysCount = Carbon::parse($validated['from_date'])->diffInDays(Carbon::parse($validated['to_date'])) + 1;
+        $notifTitle = 'Customer Leave Applied';
+        $notifMessage = "{$user->name} ({$user->email}) applied for leave from {$fromFormatted} to {$toFormatted} ({$daysCount} days).";
+
+        Notification::create([
+            'user_id' => $user->id,
+            'type' => 'leave_request',
+            'title' => $notifTitle,
+            'message' => $notifMessage,
+            'read' => false,
+            'meta' => [
+                'name' => $user->name,
+                'email' => $user->email,
+                'phone' => $user->phone,
+                'from_date' => $validated['from_date'],
+                'to_date' => $validated['to_date'],
+                'days' => $daysCount,
+            ],
+        ]);
+
+        WebPushService::notifyAdmins(
+            $notifTitle,
+            $notifMessage,
+            [
+                'url' => '/admin/dashboard',
+                'type' => 'leave_request',
+                'phone' => $user->phone,
+                'email' => $user->email,
+                'from_date' => $validated['from_date'],
+                'to_date' => $validated['to_date'],
+            ]
+        );
+
         return response()->json(['message' => 'Leave scheduled successfully', 'leave' => $leave]);
     }
 
     public function destroy(Request $request, $id) // Delete leave
     {
-        $leave = $request->user()->leaves()->findOrFail($id);
-        
+        $user = $request->user();
+        $leave = $user->leaves()->findOrFail($id);
+
         // Delete the Cancelled daily logs that were created for this leave
-        DailyLog::where('user_id', $request->user()->id)
+        DailyLog::where('user_id', $user->id)
             ->whereBetween('date', [$leave->from_date, $leave->to_date])
             ->where('status', 'Cancelled')
             ->delete();
 
+        $fromFormatted = Carbon::parse($leave->from_date)->format('d M Y');
+        $toFormatted = Carbon::parse($leave->to_date)->format('d M Y');
         $leave->delete();
+
+        $notifTitle = 'Customer Leave Cancelled';
+        $notifMessage = "{$user->name} ({$user->email}) cancelled their leave ({$fromFormatted} to {$toFormatted}).";
+
+        Notification::create([
+            'user_id' => $user->id,
+            'type' => 'leave_cancelled',
+            'title' => $notifTitle,
+            'message' => $notifMessage,
+            'read' => false,
+            'meta' => [
+                'name' => $user->name,
+                'email' => $user->email,
+                'phone' => $user->phone,
+                'from_date' => $leave->from_date,
+                'to_date' => $leave->to_date,
+            ],
+        ]);
+
+        WebPushService::notifyAdmins(
+            $notifTitle,
+            $notifMessage,
+            [
+                'url' => '/admin/dashboard',
+                'type' => 'leave_cancelled',
+                'phone' => $user->phone,
+                'email' => $user->email,
+            ]
+        );
 
         return response()->json(['message' => 'Leave cancelled successfully']);
     }
