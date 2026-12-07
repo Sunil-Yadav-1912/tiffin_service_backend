@@ -54,7 +54,7 @@ class CustomerController extends Controller
 
     public function index(Request $request) // For leaves
     {
-        return response()->json($request->user()->leaves);
+        return response()->json($request->user()->leaves()->orderBy('from_date', 'desc')->get());
     }
 
     public function store(Request $request) // Store leave
