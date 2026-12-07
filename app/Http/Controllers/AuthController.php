@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Hash;
 use App\Models\User;
 use App\Models\Notification;
 use App\Services\WebPushService;
+use Carbon\Carbon;
 
 class AuthController extends Controller
 {
@@ -18,6 +19,7 @@ class AuthController extends Controller
             'password' => 'required|string|min:6',
             'phone' => 'nullable|string|max:20',
             'address' => 'nullable|string',
+            'joined_at' => 'nullable|date|before_or_equal:today',
             'tiffin_ids' => 'nullable|array',
             'tiffin_ids.*' => 'exists:tiffins,id',
             'tiffin_id' => 'nullable|exists:tiffins,id',
@@ -32,6 +34,11 @@ class AuthController extends Controller
             'role' => 'Customer',
             'advance_payment' => 0,
         ]);
+
+        if (!empty($validated['joined_at'])) {
+            $user->created_at = Carbon::parse($validated['joined_at'])->startOfDay();
+            $user->save();
+        }
 
         $tiffinIds = [];
         if (!empty($validated['tiffin_ids'])) {

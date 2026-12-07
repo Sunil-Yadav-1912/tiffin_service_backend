@@ -30,6 +30,7 @@ class AdminController extends Controller
             'phone' => 'nullable|string',
             'address' => 'nullable|string',
             'advance_payment' => 'nullable|numeric|min:0',
+            'joined_at' => 'nullable|date|before_or_equal:today',
             'tiffin_ids' => 'nullable|array',
             'tiffin_ids.*' => 'exists:tiffins,id'
         ]);
@@ -37,7 +38,15 @@ class AdminController extends Controller
         $validated['password'] = bcrypt($validated['password']);
         $validated['role'] = 'Customer';
 
+        $joinedAt = $validated['joined_at'] ?? null;
+        unset($validated['joined_at']);
+
         $user = User::create($validated);
+
+        if (!empty($joinedAt)) {
+            $user->created_at = Carbon::parse($joinedAt)->startOfDay();
+            $user->save();
+        }
 
         if (!empty($validated['tiffin_ids'])) {
             $user->tiffins()->sync($validated['tiffin_ids']);
@@ -74,7 +83,23 @@ class AdminController extends Controller
     public function update(Request $request, $id)
     {
         $user = User::findOrFail($id);
-        $user->update($request->except('tiffin_ids'));
+
+        $request->validate([
+            'joined_at' => 'nullable|date|before_or_equal:today',
+        ]);
+
+        $user->update($request->except(['tiffin_ids', 'joined_at', 'created_at', 'createdAt']));
+
+        if ($request->filled('joined_at')) {
+            $joinDate = Carbon::parse($request->input('joined_at'))->startOfDay();
+            $user->created_at = $joinDate;
+            $user->save();
+
+            // Clean up any daily logs that exist before the updated joining date
+            DailyLog::where('user_id', $user->id)
+                ->where('date', '<', $joinDate->toDateString())
+                ->delete();
+        }
 
         if ($request->has('tiffin_ids')) {
             $user->tiffins()->sync($request->tiffin_ids);
